@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港各区疫情监控大屏</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+      background: radial-gradient(ellipse 120% 80% at 50% 0%, #153a5c 0%, #0a1628 55%, #050a12 100%);
+      color: #e8f4ff;
+    }
+    .screen {
+      height: 100vh;
+      padding: 10px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      padding: 4px 6px 8px;
+      border-bottom: 1px solid rgba(0, 212, 255, 0.25);
+    }
+    .header h1 {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: 4px;
+      background: linear-gradient(90deg, #7ee8ff 0%, #00d4ff 40%, #7eb8ff 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: 0 0 24px rgba(0, 212, 255, 0.35);
+    }
+    .header-sub {
+      text-align: right;
+      font-size: 13px;
+      color: #8ab4d4;
+      line-height: 1.5;
+    }
+    .header-sub strong { color: #00d4ff; }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .kpi {
+      background: linear-gradient(145deg, rgba(19, 32, 53, 0.95), rgba(10, 22, 40, 0.9));
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      border-radius: 8px;
+      padding: 14px 18px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    }
+    .kpi .label { font-size: 13px; color: #8ab4d4; margin-bottom: 6px; }
+    .kpi .value {
+      font-size: 28px;
+      font-weight: 700;
+      color: #00f0ff;
+      font-variant-numeric: tabular-nums;
+    }
+    /* 主区：左（地理+区域分析） | 右（三线+对比+预警） */
+    .main-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 0.44fr) minmax(0, 0.56fr);
+      gap: 10px;
+    }
+    .col-left {
+      min-height: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      gap: 10px;
+    }
+    .col-right {
+      min-height: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+      gap: 10px;
+    }
+    .panel {
+      background: rgba(13, 26, 45, 0.88);
+      border: 1px solid rgba(0, 212, 255, 0.15);
+      border-radius: 8px;
+      padding: 6px 8px 8px;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-title {
+      font-size: 14px;
+      color: #9cc8e8;
+      padding: 2px 6px 6px;
+      flex-shrink: 0;
+      font-weight: 500;
+    }
+    .chart-box { flex: 1; min-height: 0; width: 100%; }
+    /* 风险预警看板 */
+    .risk-board-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px 6px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .risk-empty {
+      color: #6a8aaa;
+      font-size: 13px;
+      text-align: center;
+      padding: 20px 12px;
+      line-height: 1.6;
+    }
+    .risk-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      grid-template-rows: auto auto;
+      gap: 4px 12px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      background: rgba(10, 22, 40, 0.65);
+    }
+    .risk-item.risk-high {
+      border-color: rgba(255, 107, 107, 0.55);
+      background: linear-gradient(90deg, rgba(255, 80, 80, 0.12), rgba(10, 22, 40, 0.65));
+    }
+    .risk-item.risk-mid {
+      border-color: rgba(245, 197, 66, 0.5);
+      background: linear-gradient(90deg, rgba(245, 197, 66, 0.1), rgba(10, 22, 40, 0.65));
+    }
+    .risk-item .r-name { font-size: 15px; font-weight: 600; color: #e8f4ff; }
+    .risk-item .r-badge {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      align-self: start;
+      justify-self: end;
+    }
+    .risk-high .r-badge { background: rgba(255, 107, 107, 0.35); color: #ffb4b4; }
+    .risk-mid .r-badge { background: rgba(245, 197, 66, 0.3); color: #ffe6a3; }
+    .risk-item .r-meta {
+      grid-column: 1 / -1;
+      font-size: 12px;
+      color: #8ab4d4;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .risk-item .r-meta span strong { color: #00d4ff; font-weight: 600; }
+    @media (max-width: 1200px) {
+      .main-grid { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+      .col-left { grid-template-rows: minmax(280px, 40vh) minmax(240px, 35vh); }
+      .col-right { grid-template-rows: minmax(240px, 32vh) minmax(240px, 32vh) minmax(200px, 28vh); }
+      .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="screen">
+    <header class="header">
+      <h1>香港各区疫情监控大屏</h1>
+      <div class="header-sub">
+        <div>当前时间：<strong id="clock">--:--:--</strong></div>
+        <div>数据最新日期：<strong id="data-date">--</strong> · 源文件：<span id="src-file">--</span></div>
+        <div>接口刷新：<strong id="poll-hint">每 30 秒</strong> · 上次更新：<span id="last-fetch">--</span></div>
+      </div>
+    </header>
+
+    <section class="kpi-row">
+      <div class="kpi"><div class="label">最新日新增确诊（全港合计）</div><div><span class="value" id="kpi-new">--</span></div></div>
+      <div class="kpi"><div class="label">最新日现存确诊（全港合计）</div><div><span class="value" id="kpi-active">--</span></div></div>
+      <div class="kpi"><div class="label">最新日累计确诊（全港合计）</div><div><span class="value" id="kpi-total">--</span></div></div>
+      <div class="kpi"><div class="label">最新日累计死亡（全港合计）</div><div><span class="value" id="kpi-death">--</span></div></div>
+    </section>
+
+    <section class="main-grid">
+      <div class="col-left">
+        <div class="panel">
+          <div class="panel-title">地理分布图（按区 · 现存确诊）</div>
+          <div id="chart-map" class="chart-box"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">区域分析图（累计确诊 Top6 区 · 现存确诊走势）</div>
+          <div id="chart-region" class="chart-box"></div>
+        </div>
+      </div>
+      <div class="col-right">
+        <div class="panel">
+          <div class="panel-title">每日新增与累计确诊数据图（全港合计）</div>
+          <div id="chart-dual" class="chart-box"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">各区域疫情对比（最新日 · 累计确诊）</div>
+          <div id="chart-compare" class="chart-box"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">风险预警看板（中、高风险区）</div>
+          <div id="risk-board-body" class="risk-board-body"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const POLL_MS = 30000;
+    let mapChart, regionChart, dualChart, compareChart;
+    let mapRegistered = false;
+
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    function tickClock() {
+      const d = new Date();
+      document.getElementById('clock').textContent =
+        d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    function ecTheme() {
+      return {
+        backgroundColor: 'transparent',
+        textStyle: { color: '#c8dff0' },
+        grid: { left: 52, right: 20, top: 36, bottom: 32, containLabel: true },
+        legend: { textStyle: { color: '#9cc8e8' } },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(10, 22, 40, 0.92)',
+          borderColor: 'rgba(0, 212, 255, 0.4)',
+          textStyle: { color: '#e8f4ff' }
+        }
+      };
+    }
+
+    function initCharts() {
+      mapChart = echarts.init(document.getElementById('chart-map'), null, { renderer: 'canvas' });
+      regionChart = echarts.init(document.getElementById('chart-region'), null, { renderer: 'canvas' });
+      dualChart = echarts.init(document.getElementById('chart-dual'), null, { renderer: 'canvas' });
+      compareChart = echarts.init(document.getElementById('chart-compare'), null, { renderer: 'canvas' });
+      window.addEventListener('resize', function () {
+        mapChart && mapChart.resize();
+        regionChart && regionChart.resize();
+        dualChart && dualChart.resize();
+        compareChart && compareChart.resize();
+      });
+    }
+
+    async function ensureHKMap() {
+      if (mapRegistered) return;
+      const res = await fetch('/static/geo/hk_districts.json', { cache: 'force-cache' });
+      if (!res.ok) throw new Error('无法加载地图数据');
+      const geo = await res.json();
+      echarts.registerMap('HK_DISTRICTS', geo);
+      mapRegistered = true;
+    }
+
+    function renderRiskBoard(alerts) {
+      const el = document.getElementById('risk-board-body');
+      if (!alerts || alerts.length === 0) {
+        el.innerHTML = '<div class="risk-empty">当前报告日下暂无中、高风险区域（均为低风险或数据未标注中高风险）</div>';
+        return;
+      }
+      el.innerHTML = alerts.map(function (a) {
+        var cls = a.风险等级 === '高风险' ? 'risk-high' : 'risk-mid';
+        return (
+          '<div class="risk-item ' + cls + '">' +
+            '<div class="r-name">' + a.地区名称 + '</div>' +
+            '<div class="r-badge">' + a.风险等级 + '</div>' +
+            '<div class="r-meta">' +
+              '<span>新增确诊 <strong>' + a.新增确诊 + '</strong></span>' +
+              '<span>现存确诊 <strong>' + a.现存确诊 + '</strong></span>' +
+              '<span>累计确诊 <strong>' + a.累计确诊 + '</strong></span>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function renderDashboard(data) {
+      var s = data.summary || {};
+      document.getElementById('data-date').textContent = s.报告日期 || '--';
+      document.getElementById('src-file').textContent = (data.meta && data.meta.数据文件) || '--';
+      document.getElementById('kpi-new').textContent = s.新增确诊 != null ? s.新增确诊 : '--';
+      document.getElementById('kpi-active').textContent = s.现存确诊 != null ? s.现存确诊 : '--';
+      document.getElementById('kpi-total').textContent = s.累计确诊 != null ? s.累计确诊 : '--';
+      document.getElementById('kpi-death').textContent = s.累计死亡 != null ? s.累计死亡 : '--';
+
+      renderRiskBoard(data.risk_alerts || []);
+
+      /* 地理分布 */
+      var mapVals = (data.districts || []).map(function (d) { return d.现存确诊; });
+      var mapMax = Math.max.apply(null, mapVals.concat([1]));
+      mapChart.setOption({
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'item',
+          backgroundColor: 'rgba(10, 22, 40, 0.92)',
+          borderColor: 'rgba(0, 212, 255, 0.4)',
+          textStyle: { color: '#e8f4ff' },
+          formatter: function (p) {
+            var d = p.data;
+            if (!d) return p.name;
+            return p.name + '<br/>现存确诊：' + d.value + '<br/>新增确诊：' + (d.extraNew != null ? d.extraNew : '--');
+          }
+        },
+        visualMap: {
+          min: 0,
+          max: mapMax,
+          text: ['高', '低'],
+          realtime: true,
+          calculable: true,
+          orient: 'vertical',
+          left: 8,
+          bottom: 36,
+          itemWidth: 12,
+          itemHeight: 120,
+          textStyle: { color: '#8ab4d4', fontSize: 11 },
+          inRange: { color: ['#0d2847', '#1a5a8a', '#00a8cc', '#00d4ff', '#ff9f43'] }
+        },
+        series: [{
+          name: '现存确诊',
+          type: 'map',
+          map: 'HK_DISTRICTS',
+          roam: true,
+          scaleLimit: { min: 0.75, max: 4 },
+          zoom: 1.05,
+          label: { show: true, color: '#b8d4ee', fontSize: 9 },
+          itemStyle: {
+            borderColor: 'rgba(0, 212, 255, 0.45)',
+            borderWidth: 0.6,
+            areaColor: '#132742'
+          },
+          emphasis: {
+            label: { show: true, color: '#fff', fontSize: 10 },
+            itemStyle: { borderWidth: 1.2, borderColor: '#00f0ff' }
+          },
+          data: (data.districts || []).map(function (d) {
+            return { name: d.地区名称, value: d.现存确诊, extraNew: d.新增确诊 };
+          })
+        }]
+      }, true);
+
+      /* 区域分析：多线 */
+      var dt = data.district_trend || { 日期: [], series: [] };
+      var colors = ['#00d4ff', '#5eb8ff', '#a78bfa', '#f5c542', '#4ecb73', '#ff6b6b'];
+      regionChart.setOption(Object.assign(ecTheme(), {
+        tooltip: { trigger: 'axis' },
+        legend: {
+          type: 'scroll',
+          top: 2,
+          left: 'center',
+          textStyle: { color: '#9cc8e8', fontSize: 11 }
+        },
+        grid: { left: 48, right: 16, top: 52, bottom: 28, containLabel: true },
+        xAxis: {
+          type: 'category',
+          boundaryGap: false,
+          data: dt.日期,
+          axisLabel: { color: '#7a9aba', rotate: 28, fontSize: 9 }
+        },
+        yAxis: {
+          type: 'value',
+          name: '现存确诊',
+          nameTextStyle: { color: '#8ab4d4', fontSize: 11 },
+          splitLine: { lineStyle: { color: 'rgba(0,212,255,0.12)' } },
+          axisLabel: { color: '#7a9aba' }
+        },
+        series: (dt.series || []).map(function (ser, i) {
+          return {
+            name: ser.地区名称,
+            type: 'line',
+            smooth: true,
+            symbol: 'circle',
+            symbolSize: 5,
+            showSymbol: false,
+            data: ser.现存确诊,
+            lineStyle: { width: 2, color: colors[i % colors.length] },
+            itemStyle: { color: colors[i % colors.length] }
+          };
+        })
+      }), true);
+
+      /* 每日新增 + 累计确诊 */
+      var ts = data.timeseries || [];
+      var dates = ts.map(function (r) { return r.日期; });
+      var news = ts.map(function (r) { return r.新增确诊; });
+      var totals = ts.map(function (r) { return r.累计确诊; });
+      dualChart.setOption(Object.assign(ecTheme(), {
+        tooltip: { trigger: 'axis' },
+        legend: {
+          data: ['每日新增确诊', '累计确诊'],
+          top: 2,
+          textStyle: { color: '#9cc8e8' }
+        },
+        grid: { left: 56, right: 56, top: 40, bottom: 30, containLabel: true },
+        xAxis: {
+          type: 'category',
+          data: dates,
+          axisLabel: { color: '#7a9aba', rotate: 32, fontSize: 9 }
+        },
+        yAxis: [
+          {
+            type: 'value',
+            name: '新增',
+            position: 'left',
+            nameTextStyle: { color: '#00d4ff', fontSize: 11 },
+            axisLabel: { color: '#7a9aba', margin: 10 },
+            splitLine: { lineStyle: { color: 'rgba(0,212,255,0.12)' } },
+            /* 上下留白，避免刻度紧贴数据极值 */
+            min: function (e) {
+              var span = e.max - e.min;
+              var pad = span > 0 ? span * 0.14 : Math.max(1, e.max * 0.1);
+              return Math.max(0, e.min - pad);
+            },
+            max: function (e) {
+              var span = e.max - e.min;
+              var pad = span > 0 ? span * 0.14 : Math.max(1, e.max * 0.1);
+              return e.max + pad;
+            }
+          },
+          {
+            type: 'value',
+            name: '累计',
+            position: 'right',
+            nameTextStyle: { color: '#ff9f43', fontSize: 11 },
+            axisLabel: { color: '#c9a227', margin: 10 },
+            splitLine: { show: false },
+            min: function (e) {
+              var span = e.max - e.min;
+              var pad = span > 0 ? span * 0.1 : Math.max(100, e.max * 0.02);
+              return Math.max(0, Math.floor(e.min - pad));
+            },
+            max: function (e) {
+              var span = e.max - e.min;
+              var pad = span > 0 ? span * 0.1 : Math.max(100, e.max * 0.02);
+              return Math.ceil(e.max + pad);
+            }
+          }
+        ],
+        series: [
+          {
+            name: '每日新增确诊',
+            type: 'bar',
+            yAxisIndex: 0,
+            barMaxWidth: 14,
+            itemStyle: {
+              borderRadius: [3, 3, 0, 0],
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(0, 212, 255, 0.85)' },
+                { offset: 1, color: 'rgba(0, 102, 170, 0.75)' }
+              ])
+            },
+            data: news
+          },
+          {
+            name: '累计确诊',
+            type: 'line',
+            yAxisIndex: 1,
+            smooth: true,
+            symbol: 'none',
+            lineStyle: { width: 2.5, color: '#ff9f43' },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(255, 159, 67, 0.35)' },
+                { offset: 1, color: 'rgba(255, 159, 67, 0.02)' }
+              ])
+            },
+            data: totals
+          }
+        ]
+      }), true);
+
+      /* 各区域累计确诊对比（横向条形） */
+      var dist = (data.districts || []).slice().sort(function (a, b) {
+        return b.累计确诊 - a.累计确诊;
+      });
+      var cNames = dist.map(function (d) { return d.地区名称; });
+      var cTotals = dist.map(function (d) { return d.累计确诊; });
+      compareChart.setOption(Object.assign(ecTheme(), {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        grid: { left: 8, right: 56, top: 28, bottom: 8, containLabel: true },
+        xAxis: {
+          type: 'value',
+          splitLine: { lineStyle: { color: 'rgba(0,212,255,0.12)' } },
+          axisLabel: { color: '#7a9aba', fontSize: 10, margin: 10 },
+          /* 右侧为数据标签留出视觉空隙 */
+          max: function (e) {
+            if (e.max <= 0) return 1;
+            var pad = Math.max(e.max * 0.08, (e.max - e.min) * 0.1);
+            return Math.ceil(e.max + pad);
+          }
+        },
+        yAxis: {
+          type: 'category',
+          data: cNames,
+          inverse: true,
+          axisLabel: { color: '#9cc8e8', fontSize: 11 }
+        },
+        series: [{
+          name: '累计确诊',
+          type: 'bar',
+          barMaxWidth: 16,
+          itemStyle: {
+            borderRadius: [0, 4, 4, 0],
+            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+              { offset: 0, color: '#0066aa' },
+              { offset: 1, color: '#5eb8ff' }
+            ])
+          },
+          label: {
+            show: true,
+            position: 'right',
+            distance: 14,
+            color: '#b8d4ee',
+            fontSize: 10,
+            padding: [2, 0, 2, 6]
+          },
+          data: cTotals
+        }]
+      }), true);
+    }
+
+    async function fetchDashboard() {
+      await ensureHKMap();
+      var res = await fetch('/api/dashboard', { cache: 'no-store' });
+      if (!res.ok) throw new Error('接口错误 ' + res.status);
+      var data = await res.json();
+      document.getElementById('last-fetch').textContent = (data.meta && data.meta.生成时间) || '--';
+      renderDashboard(data);
+    }
+
+    tickClock();
+    setInterval(tickClock, 1000);
+    initCharts();
+    fetchDashboard().catch(function (e) {
+      console.error(e);
+      document.getElementById('last-fetch').textContent = '加载失败：' + e.message;
+    });
+    setInterval(function () {
+      fetchDashboard().catch(function (e) { console.error(e); });
+    }, POLL_MS);
+  </script>
+</body>
+</html>
